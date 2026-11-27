@@ -48,6 +48,12 @@ fun WatchApp() {
     var busy by remember { mutableStateOf(false) }
     var selected by remember { mutableStateOf<AppResult?>(null) }
     var installStatus by remember { mutableStateOf("") }
+    var showApkMirror by remember { mutableStateOf(false) }
+
+    if (showApkMirror) {
+        ApkMirrorScreen(onClose = { showApkMirror = false })
+        return
+    }
 
     fun search() {
         scope.launch {
@@ -113,6 +119,13 @@ fun WatchApp() {
                 onClick = { search() },
                 enabled = !busy && query.isNotBlank(),
                 label = { Text("Search") },
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        item {
+            Chip(
+                onClick = { showApkMirror = true },
+                label = { Text("Open APKMirror") },
                 modifier = Modifier.fillMaxWidth(),
             )
         }

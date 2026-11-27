@@ -29,6 +29,19 @@ object Installer {
         return "Installing ${app.name}: confirm on the watch"
     }
 
+    /** Installs a file downloaded by a WebView: a plain APK, or an .apkm / .xapk bundle. */
+    fun installFile(context: Context, file: File, name: String): String {
+        val isBundle = file.name.endsWith(".apkm") || file.name.endsWith(".xapk")
+        val apks = if (isBundle) unpackApks(file, file.parentFile!!) else listOf(file)
+        check(apks.isNotEmpty()) { "no APK in the download" }
+        val packageName = context.packageManager.run {
+            apks.firstNotNullOfOrNull { getPackageArchiveInfo(it.path, 0)?.packageName }
+        } ?: error("no APK in the download is valid")
+        verify(context, packageName, apks)
+        startSession(context, apks)
+        return "Installing $name: confirm on the watch"
+    }
+
     /** Extracts the .apk entries of an XAPK bundle (a zip) into [dir]. */
     fun unpackApks(bundle: File, dir: File): List<File> {
         val out = mutableListOf<File>()
@@ -52,7 +65,9 @@ object Installer {
         val pm = context.packageManager
         val flags = PackageManager.GET_SIGNING_CERTIFICATES
         // Config splits do not parse on their own; the base APK carries the package and signer.
-        val base = apks.firstOrNull { it.name == "$packageName.apk" } ?: apks.first()
+        val base = apks.firstOrNull { it.name == "$packageName.apk" }
+            ?: apks.firstOrNull { pm.getPackageArchiveInfo(it.path, 0) != null }
+            ?: error("no APK in the download is valid")
         val info = pm.getPackageArchiveInfo(base.path, flags)
             ?: error("${base.name} is not a valid APK")
         check(info.packageName == packageName) { "${base.name} is for ${info.packageName}, expected $packageName" }
