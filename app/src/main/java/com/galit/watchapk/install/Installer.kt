@@ -9,7 +9,7 @@ import com.galit.watchapk.catalog.ApkPureDownload
 import com.galit.watchapk.catalog.AppResult
 import com.galit.watchapk.catalog.Http
 import java.io.File
-import java.util.zip.ZipInputStream
+import java.util.zip.ZipFile
 
 object Installer {
 
@@ -32,15 +32,13 @@ object Installer {
     /** Extracts the .apk entries of an XAPK bundle (a zip) into [dir]. */
     fun unpackApks(bundle: File, dir: File): List<File> {
         val out = mutableListOf<File>()
-        ZipInputStream(bundle.inputStream().buffered()).use { zip ->
-            while (true) {
-                val entry = zip.nextEntry ?: break
+        ZipFile(bundle).use { zip ->
+            for (entry in zip.entries()) {
                 if (!entry.isDirectory && entry.name.endsWith(".apk")) {
                     val file = File(dir, File(entry.name).name)
-                    file.outputStream().use { zip.copyTo(it) }
+                    zip.getInputStream(entry).use { input -> file.outputStream().use { input.copyTo(it) } }
                     out += file
                 }
-                zip.closeEntry()
             }
         }
         return out
@@ -53,12 +51,12 @@ object Installer {
     private fun verify(context: Context, packageName: String, apks: List<File>) {
         val pm = context.packageManager
         val flags = PackageManager.GET_SIGNING_CERTIFICATES
-        val certs = apks.flatMap { apk ->
-            val info = pm.getPackageArchiveInfo(apk.path, flags)
-                ?: error("${apk.name} is not a valid APK")
-            check(info.packageName == packageName) { "${apk.name} is for ${info.packageName}, expected $packageName" }
-            info.signingInfo?.apkContentsSigners?.map { it.toByteArray() }.orEmpty()
-        }
+        // Config splits do not parse on their own; the base APK carries the package and signer.
+        val base = apks.firstOrNull { it.name == "$packageName.apk" } ?: apks.first()
+        val info = pm.getPackageArchiveInfo(base.path, flags)
+            ?: error("${base.name} is not a valid APK")
+        check(info.packageName == packageName) { "${base.name} is for ${info.packageName}, expected $packageName" }
+        val certs = info.signingInfo?.apkContentsSigners?.map { it.toByteArray() }.orEmpty()
         check(certs.isNotEmpty()) { "APK has no signing certificate" }
 
         val installed = try {
