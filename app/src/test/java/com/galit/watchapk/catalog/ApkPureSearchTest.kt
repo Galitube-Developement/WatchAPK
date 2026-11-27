@@ -27,6 +27,20 @@ class ApkPureSearchTest {
     }
 
     @Test
+    fun parsesTikTokFromSavedSearchPage() {
+        val tiktokHtml = javaClass.classLoader!!.getResourceAsStream("apkpure_tiktok_search.html")!!
+            .bufferedReader().use { it.readText() }
+        val results = ApkPureSearch.parse(tiktokHtml)
+
+        val tiktok = results.single { it.packageName == "com.zhiliaoapp.musically" }
+        assertEquals("TikTok", tiktok.name)
+        assertEquals("TikTok Pte. Ltd.", tiktok.developer)
+        assertEquals("48.0.3", tiktok.version)
+        assertEquals(487945327L, tiktok.fileSizeBytes)
+        assertEquals("https://apkpure.com/tiktok-app/com.zhiliaoapp.musically", tiktok.pageUrl)
+    }
+
+    @Test
     fun packageNamesAreUnique() {
         val results = ApkPureSearch.parse(html)
         assertEquals(results.size, results.map { it.packageName }.toSet().size)

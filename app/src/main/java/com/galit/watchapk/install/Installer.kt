@@ -17,7 +17,7 @@ object Installer {
     fun install(context: Context, app: AppResult): String {
         val dir = File(context.cacheDir, "apks/${app.packageName}").apply { deleteRecursively(); mkdirs() }
         val downloadPage = ApkPureDownload.downloadPageUrl(Http.get(app.pageUrl))
-            ?: error("no download link on the app page")
+            ?: error("Not available from APKPure: no direct APK download on its page")
         val fileUrl = ApkPureDownload.fileUrl(Http.get(downloadPage))
             ?: error("no file link on the download page")
         val isBundle = fileUrl.contains("/XAPK/")
