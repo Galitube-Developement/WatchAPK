@@ -19,4 +19,16 @@ class ApkPureDownloadTest {
         val url = ApkPureDownload.fileUrl(resource("apkpure_download.html"))
         assertEquals("https://d.apkpure.com/b/XAPK/com.google.android.youtube?version=latest", url)
     }
+
+    @Test
+    fun tiktokAppPageGivesDownloadPageUrl() {
+        val url = ApkPureDownload.downloadPageUrl(resource("apkpure_tiktok_app.html"))
+        assertEquals("https://apkpure.com/tiktok-app/com.zhiliaoapp.musically/download", url)
+    }
+
+    @Test
+    fun tiktokDownloadPageGivesApkFileUrl() {
+        val url = ApkPureDownload.fileUrl(resource("apkpure_tiktok_download.html"))
+        assertEquals("https://d.apkpure.com/b/APK/com.zhiliaoapp.musically?version=latest", url)
+    }
 }
