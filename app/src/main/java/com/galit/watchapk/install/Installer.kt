@@ -1,0 +1,95 @@
+package com.galit.watchapk.install
+
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageInstaller
+import android.content.pm.PackageManager
+import com.galit.watchapk.catalog.ApkPureDownload
+import com.galit.watchapk.catalog.AppResult
+import com.galit.watchapk.catalog.Http
+import java.io.File
+import java.util.zip.ZipInputStream
+
+object Installer {
+
+    /** Downloads [app] from its APKPure page, checks it, and starts the system install. Returns a status line. */
+    fun install(context: Context, app: AppResult): String {
+        val dir = File(context.cacheDir, "apks/${app.packageName}").apply { deleteRecursively(); mkdirs() }
+        val downloadPage = ApkPureDownload.downloadPageUrl(Http.get(app.pageUrl))
+            ?: error("no download link on the app page")
+        val fileUrl = ApkPureDownload.fileUrl(Http.get(downloadPage))
+            ?: error("no file link on the download page")
+        val isBundle = fileUrl.contains("/XAPK/")
+        val file = ApkDownloader.download(fileUrl, File(dir, if (isBundle) "bundle.xapk" else "app.apk")) { Http.open(it) }
+        val apks = if (isBundle) unpackApks(file, dir) else listOf(file)
+        check(apks.isNotEmpty()) { "no APK in the download" }
+        verify(context, app.packageName, apks)
+        startSession(context, apks)
+        return "Installing ${app.name}: confirm on the watch"
+    }
+
+    /** Extracts the .apk entries of an XAPK bundle (a zip) into [dir]. */
+    fun unpackApks(bundle: File, dir: File): List<File> {
+        val out = mutableListOf<File>()
+        ZipInputStream(bundle.inputStream().buffered()).use { zip ->
+            while (true) {
+                val entry = zip.nextEntry ?: break
+                if (!entry.isDirectory && entry.name.endsWith(".apk")) {
+                    val file = File(dir, File(entry.name).name)
+                    file.outputStream().use { zip.copyTo(it) }
+                    out += file
+                }
+                zip.closeEntry()
+            }
+        }
+        return out
+    }
+
+    /**
+     * Every APK must be for [packageName]. If the app is already installed, the
+     * APK must be signed by the same certificate, so a re-signed copy is refused.
+     */
+    private fun verify(context: Context, packageName: String, apks: List<File>) {
+        val pm = context.packageManager
+        val flags = PackageManager.GET_SIGNING_CERTIFICATES
+        val certs = apks.flatMap { apk ->
+            val info = pm.getPackageArchiveInfo(apk.path, flags)
+                ?: error("${apk.name} is not a valid APK")
+            check(info.packageName == packageName) { "${apk.name} is for ${info.packageName}, expected $packageName" }
+            info.signingInfo?.apkContentsSigners?.map { it.toByteArray() }.orEmpty()
+        }
+        check(certs.isNotEmpty()) { "APK has no signing certificate" }
+
+        val installed = try {
+            pm.getPackageInfo(packageName, flags).signingInfo?.apkContentsSigners
+        } catch (_: PackageManager.NameNotFoundException) {
+            null
+        }
+        if (installed != null) {
+            val ok = installed.any { ApkVerifier.signerMatches(certs, ApkVerifier.sha256Hex(it.toByteArray())) }
+            check(ok) { "signature differs from the installed $packageName; refusing to replace it" }
+        }
+    }
+
+    /** Writes the APKs into one PackageInstaller session; the system asks the user to confirm. */
+    private fun startSession(context: Context, apks: List<File>) {
+        val installer = context.packageManager.packageInstaller
+        val id = installer.createSession(PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL))
+        installer.openSession(id).use { session ->
+            for (apk in apks) {
+                session.openWrite(apk.name, 0, apk.length()).use { out ->
+                    apk.inputStream().use { it.copyTo(out) }
+                    session.fsync(out)
+                }
+            }
+            val callback = PendingIntent.getBroadcast(
+                context,
+                id,
+                Intent(context, InstallReceiver::class.java),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE,
+            )
+            session.commit(callback.intentSender)
+        }
+    }
+}
